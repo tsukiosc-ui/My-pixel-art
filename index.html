@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>拼豆图纸生成器 (自由尺寸版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body { background-color: #eef2f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .pixel-grid {
+            display: grid;
+            width: 100%;
+            max-width: 500px;
+            max-height: 600px; /* 防止高度过长溢出屏幕 */
+            border: 3px solid #1e293b;
+            background-color: #ffffff;
+            background-image: linear-gradient(45deg, #f1f5f9 25%, transparent 25%), 
+                              linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), 
+                              linear-gradient(45deg, transparent 75%, #f1f5f9 75%), 
+                              linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+        .pixel-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            color: rgba(255,255,255,0.9);
+            text-shadow: 0px 1px 2px rgba(0,0,0,0.9);
+            cursor: crosshair;
+            box-sizing: border-box;
+        }
+        .pixel-cell:hover { transform: scale(1.2); z-index: 10; border: 2px solid #fff; border-radius: 2px; box-shadow: 0 0 8px rgba(0,0,0,0.6);}
+        .loader {
+            border: 3px solid #f3f3f3; border-top: 3px solid #3b82f6; border-radius: 50%;
+            width: 20px; height: 20px; animation: spin 1s linear infinite; display: inline-block;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .step-badge {
+            background: #dbeafe; color: #1e40af; padding: 4px 10px; border-radius: 99px; font-size: 0.8rem; font-weight: bold; margin-bottom: 8px; display: inline-block;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const apiKey = ""; // API Key 运行环境会自动注入
+
+        // Mard 色卡 / 拼豆标准色卡
+        const MARD_PALETTE = [
+            { code: 'M01', name: '纯白', hex: '#FFFFFF', r: 255, g: 255, b: 255 },
+            { code: 'M02', name: '奶白', hex: '#FFF5E1', r: 255, g: 245, b: 225 },
+            { code: 'M03', name: '浅黄', hex: '#FFFACD', r: 255, g: 250, b: 205 },
+            { code: 'M04', name: '明黄', hex: '#FFD700', r: 255, g: 215, b: 0 },
+            { code: 'M05', name: '橘黄', hex: '#FFA500', r: 255, g: 165, b: 0 },
+            { code: 'M06', name: '橘红', hex: '#FF4500', r: 255, g: 69, b: 0 },
+            { code: 'M07', name: '大红', hex: '#E60012', r: 230, g: 0, b: 18 },
+            { code: 'M08', name: '深红', hex: '#8B0000', r: 139, g: 0, b: 0 },
+            
+            // 肤色系 (Chibi 人物核心)
+            { code: 'M10', name: '冷白皮', hex: '#FFF0F5', r: 255, g: 240, b: 245 },
+            { code: 'M11', name: '浅肤色', hex: '#FFE4E1', r: 255, g: 228, b: 225 },
+            { code: 'M12', name: '标准肤色', hex: '#FFDAC1', r: 255, g: 218, b: 193 },
+            { code: 'M13', name: '阴影肤色', hex: '#E2A98B', r: 226, g: 169, b: 139 },
+            { code: 'M14', name: '健康肤', hex: '#D2B48C', r: 210, g: 180, b: 140 },
+            
+            // 发色系
+            { code: 'M20', name: '亚麻色', hex: '#DEB887', r: 222, g: 184, b: 135 },
+            { code: 'M21', name: '浅棕', hex: '#A0522D', r: 160, g: 82, b: 45 },
+            { code: 'M22', name: '深棕', hex: '#5C4033', r: 92, g: 64, b: 51 },
+            { code: 'M23', name: '黑茶', hex: '#2F2F2F', r: 47, g: 47, b: 47 },
+            { code: 'M24', name: '纯黑', hex: '#111111', r: 17, g: 17, b: 17 },
+            
+            // 灰调
+            { code: 'M30', name: '浅灰', hex: '#D3D3D3', r: 211, g: 211, b: 211 },
+            { code: 'M31', name: '中灰', hex: '#808080', r: 128, g: 128, b: 128 },
+            
+            // 蓝绿系
+            { code: 'M40', name: '薄荷绿', hex: '#98FB98', r: 152, g: 251, b: 152 },
+            { code: 'M41', name: '草绿', hex: '#32CD32', r: 50, g: 205, b: 50 },
+            { code: 'M42', name: '深绿', hex: '#006400', r: 0, g: 100, b: 0 },
+            { code: 'M43', name: '浅蓝', hex: '#87CEEB', r: 135, g: 206, b: 235 },
+            { code: 'M44', name: '天蓝', hex: '#1E90FF', r: 30, g: 144, b: 255 },
+            { code: 'M45', name: '藏青', hex: '#000080', r: 0, g: 0, b: 128 },
+            
+            // 粉紫系
+            { code: 'M50', name: '婴儿粉', hex: '#FFC0CB', r: 255, g: 192, b: 203 },
+            { code: 'M51', name: '玫红', hex: '#FF1493', r: 255, g: 20, b: 147 },
+            { code: 'M52', name: '浅紫', hex: '#DDA0DD', r: 221, g: 160, b: 221 },
+            { code: 'M53', name: '深紫', hex: '#800080', r: 128, g: 0, b: 128 }
+        ];
+
+        // Redmean 视觉色差算法
+        function getColorDistance(r1, g1, b1, r2, g2, b2) {
+            let rMean = (r1 + r2) / 2;
+            let dR = r1 - r2;
+            let dG = g1 - g2;
+            let dB = b1 - b2;
+            return Math.sqrt(
+                (2 + rMean / 256) * Math.pow(dR, 2) + 
+                4 * Math.pow(dG, 2) + 
+                (2 + (255 - rMean) / 256) * Math.pow(dB, 2)
+            );
+        }
+
+        function getNearestColor(r, g, b, palette) {
+            let minD = Infinity;
+            let closest = palette[0];
+            for (let p of palette) {
+                let d = getColorDistance(r, g, b, p.r, p.g, p.b);
+                if (d < minD) {
+                    minD = d;
+                    closest = p;
+                }
+            }
+            return closest;
+        }
+
+        // Icons
+        const UploadIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>;
+        const SparklesIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v3"/><path d="M18.5 5.5l-2 2"/><path d="M21 12h-3"/><path d="M18.5 18.5l-2-2"/><path d="M12 21v-3"/><path d="M5.5 18.5l2-2"/><path d="M3 12h3"/><path d="M5.5 5.5l2 2"/></svg>;
+        const GridIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>;
+        const DownloadIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>;
+
+        function App() {
+            const [originalImage, setOriginalImage] = React.useState(null);
+            const [processedImage, setProcessedImage] = React.useState(null);
+            const [pixelData, setPixelData] = React.useState(null);
+            const [paletteCounts, setPaletteCounts] = React.useState({});
+            
+            const [isProcessingAI, setIsProcessingAI] = React.useState(false);
+            const [isGenerating, setIsGenerating] = React.useState(false);
+            
+            // 核心参数：拆分为宽和高，最大 100
+            const [gridWidth, setGridWidth] = React.useState(48); 
+            const [gridHeight, setGridHeight] = React.useState(48); 
+            const [maxColors, setMaxColors] = React.useState(10);
+            const [errorMsg, setErrorMsg] = React.useState("");
+
+            const handleImageUpload = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const dataUrl = event.target.result;
+                    setOriginalImage(dataUrl);
+                    setProcessedImage(null);
+                    setPixelData(null);
+                    setErrorMsg("");
+                    
+                    // 智能计算：读取原图尺寸并自动适配宽高比
+                    const img = new Image();
+                    img.onload = () => {
+                        const ratio = img.width / img.height;
+                        let defaultMax = 48; // 默认最长边分配 48 格
+                        let targetW = defaultMax;
+                        let targetH = defaultMax;
+                        
+                        if (ratio > 1) { // 宽图
+                            targetH = Math.round(defaultMax / ratio);
+                        } else if (ratio < 1) { // 长图
+                            targetW = Math.round(defaultMax * ratio);
+                        }
+                        
+                        setGridWidth(Math.max(10, Math.min(100, targetW)));
+                        setGridHeight(Math.max(10, Math.min(100, targetH)));
+                    };
+                    img.src = dataUrl;
+                };
+                reader.readAsDataURL(file);
+            };
+
+            // Step 1: AI 扁平化
+            const callGeminiAI = async () => {
+                if (!originalImage) return;
+                setIsProcessingAI(true);
+                setErrorMsg("");
+                
+                try {
+                    const base64Data = originalImage.split(',')[1];
+                    const mimeType = originalImage.substring(originalImage.indexOf(':') + 1, originalImage.indexOf(';'));
+
+                    const prompt = `CRITICAL INSTRUCTION: Re-draw this image into a clean 2D anime Chibi-style character. 
+                    1. Use a PURE SOLID WHITE (#FFFFFF) background. 
+                    2. The character must have simplified cartoon facial features. 
+                    3. DO NOT use any gradients, shading, airbrushing, or textures. Use ONLY FLAT, SOLID COLORS.
+                    4. Keep the outlines clear and thick. 
+                    5. Make the overall image look like a vector illustration ready to be converted into a low-resolution pixel art grid (${gridWidth}x${gridHeight}). Limit the palette to bright anime colors.`;
+
+                    const payload = {
+                        contents: [{
+                            role: "user",
+                            parts: [
+                                { text: prompt },
+                                { inlineData: { mimeType: mimeType, data: base64Data } }
+                            ]
+                        }],
+                        generationConfig: { responseModalities: ["IMAGE"] }
+                    };
+
+                    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${apiKey}`;
+                    
+                    let retries = 5;
+                    let delay = 1000;
+                    let data = null;
+                    
+                    while (retries > 0) {
+                        try {
+                            const response = await fetch(url, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(payload)
+                            });
+                            
+                            if (!response.ok) {
+                                const err = await response.json();
+                                throw new Error(err.error?.message || 'API 请求失败');
+                            }
+                            data = await response.json();
+                            break; 
+                        } catch (err) {
+                            retries--;
+                            if (retries === 0) throw err;
+                            await new Promise(r => setTimeout(r, delay));
+                            delay *= 2;
+                        }
+                    }
+
+                    const outputBase64 = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                    if (outputBase64) {
+                        setProcessedImage(`data:image/png;base64,${outputBase64}`);
+                        setPixelData(null); 
+                    } else {
+                        throw new Error("AI未能返回图像数据，请重试。");
+                    }
+                } catch (err) {
+                    console.error(err);
+                    setErrorMsg("AI 处理发生错误: " + err.message);
+                } finally {
+                    setIsProcessingAI(false);
+                }
+            };
+
+            // Step 2: 网格生成算法 (支持非正方形裁剪)
+            const generatePattern = () => {
+                const sourceImage = processedImage || originalImage;
+                if (!sourceImage) return;
+
+                setIsGenerating(true);
+                
+                const img = new Image();
+                img.crossOrigin = "Anonymous";
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                    
+                    const cellRes = 10; 
+                    const drawSizeX = gridWidth * cellRes; 
+                    const drawSizeY = gridHeight * cellRes; 
+                    
+                    canvas.width = drawSizeX;
+                    canvas.height = drawSizeY;
+
+                    // 计算「裁剪适配 (Cover)」或「留白适配 (Contain)」
+                    // 拼豆图纸一般采用留白居中适配，保证角色完整
+                    const targetRatio = gridWidth / gridHeight;
+                    const imgRatio = img.width / img.height;
+                    let sx, sy, sw, sh;
+
+                    if (imgRatio > targetRatio) {
+                        // 原图比网格更宽：截取左右或上下？
+                        // 改为留白逻辑 (Letterbox)，但为了拼豆，我们放大让主体填满 (Center Crop)
+                        sh = img.height;
+                        sw = img.height * targetRatio;
+                        sx = (img.width - sw) / 2;
+                        sy = 0;
+                    } else {
+                        // 原图比网格更高
+                        sw = img.width;
+                        sh = img.width / targetRatio;
+                        sx = 0;
+                        sy = (img.height - sh) / 2;
+                    }
+
+                    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, drawSizeX, drawSizeY);
+
+                    const imageData = ctx.getImageData(0, 0, drawSizeX, drawSizeY);
+                    const data = imageData.data;
+
+                    let initialMap = [];
+                    let colorTotalCounts = {};
+
+                    // 核心算法：提取网格区块主色
+                    for (let row = 0; row < gridHeight; row++) {
+                        for (let col = 0; col < gridWidth; col++) {
+                            
+                            let cellColorFreq = {};
+                            let maxFreq = 0;
+                            let dominantColor = null;
+                            let bgCount = 0;
+
+                            for (let y = 0; y < cellRes; y++) {
+                                for (let x = 0; x < cellRes; x++) {
+                                    let pxX = col * cellRes + x;
+                                    let pxY = row * cellRes + y;
+                                    let idx = (pxY * drawSizeX + pxX) * 4;
+                                    
+                                    let r = data[idx], g = data[idx+1], b = data[idx+2], a = data[idx+3];
+
+                                    if (a < 128 || (r > 240 && g > 240 && b > 240)) {
+                                        bgCount++;
+                                    } else {
+                                        let nearest = getNearestColor(r, g, b, MARD_PALETTE);
+                                        let cCode = nearest.code;
+                                        cellColorFreq[cCode] = (cellColorFreq[cCode] || 0) + 1;
+                                        
+                                        if (cellColorFreq[cCode] > maxFreq) {
+                                            maxFreq = cellColorFreq[cCode];
+                                            dominantColor = nearest;
+                                        }
+                                    }
+                                }
+                            }
+
+                            const totalPixels = cellRes * cellRes;
+                            if (bgCount > totalPixels * 0.55) {
+                                initialMap.push(null);
+                            } else if (dominantColor) {
+                                initialMap.push(dominantColor);
+                                colorTotalCounts[dominantColor.code] = (colorTotalCounts[dominantColor.code] || 0) + 1;
+                            } else {
+                                initialMap.push(null);
+                            }
+                        }
+                    }
+
+                    // 色彩收束
+                    const sortedCodes = Object.keys(colorTotalCounts).sort((a,b) => colorTotalCounts[b] - colorTotalCounts[a]);
+                    const topCodes = sortedCodes.slice(0, maxColors);
+                    const topPalette = MARD_PALETTE.filter(p => topCodes.includes(p.code));
+
+                    let finalMap = [];
+                    let finalCounts = {};
+
+                    for (let i = 0; i < initialMap.length; i++) {
+                        let px = initialMap[i];
+                        if (!px) {
+                            finalMap.push(null);
+                        } else if (topCodes.includes(px.code)) {
+                            finalMap.push(px);
+                            finalCounts[px.code] = (finalCounts[px.code] || 0) + 1;
+                        } else {
+                            let newNearest = getNearestColor(px.r, px.g, px.b, topPalette);
+                            finalMap.push(newNearest);
+                            finalCounts[newNearest.code] = (finalCounts[newNearest.code] || 0) + 1;
+                        }
+                    }
+
+                    setPixelData(finalMap);
+                    setPaletteCounts(finalCounts);
+                    setIsGenerating(false);
+                };
+                img.src = sourceImage;
+            };
+
+            // 导出高清图纸
+            const exportPattern = () => {
+                if (!pixelData) return;
+                
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                
+                // 动态调整导出块大小，100x100 大图用小块防止图片崩溃
+                const maxDim = Math.max(gridWidth, gridHeight);
+                const exportCellSize = maxDim > 80 ? 12 : (maxDim > 50 ? 18 : 25); 
+                const legendWidth = 220;
+                const margin = 20;
+                
+                canvas.width = gridWidth * exportCellSize + legendWidth + margin * 3;
+                canvas.height = Math.max(gridHeight * exportCellSize + margin * 2, Object.keys(paletteCounts).length * 40 + margin * 2 + 50);
+
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.fillStyle = "#1e293b";
+                ctx.font = "bold 22px sans-serif";
+                ctx.fillText(`拼豆图纸 (${gridWidth}x${gridHeight}) - Mard 色卡`, margin, margin + 18);
+
+                const gridX = margin;
+                const gridY = margin + 40;
+
+                ctx.lineWidth = 1;
+                for (let i = 0; i < gridWidth * gridHeight; i++) {
+                    const row = Math.floor(i / gridWidth);
+                    const col = i % gridWidth;
+                    const x = gridX + col * exportCellSize;
+                    const y = gridY + row * exportCellSize;
+                    
+                    const cell = pixelData[i];
+                    
+                    ctx.fillStyle = cell ? cell.hex : "#f8fafc";
+                    ctx.fillRect(x, y, exportCellSize, exportCellSize);
+                    
+                    ctx.strokeStyle = "#cbd5e1"; 
+                    ctx.strokeRect(x, y, exportCellSize, exportCellSize);
+
+                    // 如果方格足够大，才写色号
+                    if (cell && exportCellSize > 14) {
+                        ctx.fillStyle = (cell.r * 0.299 + cell.g * 0.587 + cell.b * 0.114) > 186 ? "#000000" : "#ffffff";
+                        ctx.font = `bold ${exportCellSize * 0.45}px sans-serif`;
+                        ctx.textAlign = "center";
+                        ctx.textBaseline = "middle";
+                        ctx.fillText(cell.code.replace('M', ''), x + exportCellSize/2, y + exportCellSize/2);
+                    }
+                }
+
+                ctx.strokeStyle = "#0f172a";
+                ctx.lineWidth = 3;
+                ctx.strokeRect(gridX, gridY, gridWidth * exportCellSize, gridHeight * exportCellSize);
+
+                const legendX = gridX + gridWidth * exportCellSize + margin * 2;
+                let legendY = gridY;
+                
+                ctx.fillStyle = "#1e293b";
+                ctx.font = "bold 16px sans-serif";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "top";
+                ctx.fillText("Mard 色号与用量:", legendX, legendY);
+                legendY += 35;
+
+                const sortedLegend = Object.entries(paletteCounts).sort((a,b) => b[1] - a[1]);
+                let totalBeads = 0;
+                
+                sortedLegend.forEach(([code, count]) => {
+                    const colorInfo = MARD_PALETTE.find(p => p.code === code);
+                    
+                    ctx.fillStyle = colorInfo.hex;
+                    ctx.fillRect(legendX, legendY, 24, 24);
+                    ctx.strokeStyle = "#1e293b";
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(legendX, legendY, 24, 24);
+                    
+                    ctx.fillStyle = "#334155";
+                    ctx.font = "14px sans-serif";
+                    ctx.fillText(`${code} ${colorInfo.name}`, legendX + 34, legendY + 4);
+                    
+                    ctx.fillStyle = "#64748b";
+                    ctx.textAlign = "right";
+                    ctx.fillText(`x${count}`, legendX + legendWidth - 10, legendY + 4);
+                    ctx.textAlign = "left"; 
+                    
+                    totalBeads += count;
+                    legendY += 32;
+                });
+
+                legendY += 20;
+                ctx.fillStyle = "#0f172a";
+                ctx.font = "bold 16px sans-serif";
+                ctx.fillText(`总计颗粒: ${totalBeads} 颗`, legendX, legendY);
+
+                const link = document.createElement('a');
+                link.download = `Chibi-Pattern-${gridWidth}x${gridHeight}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+            };
+
+            // 用于控制网格文字是否显示的阈值
+            const showText = Math.max(gridWidth, gridHeight) <= 40;
+
+            return (
+                <div className="min-h-screen py-10 px-4 flex flex-col items-center">
+                    <header className="mb-8 text-center max-w-2xl">
+                        <h1 className="text-4xl font-black text-slate-800 tracking-tight flex items-center justify-center gap-3 mb-3">
+                            <span className="text-blue-600">Q版</span>拼豆图纸生成器
+                        </h1>
+                        <p className="text-slate-500 font-medium">支持最高 100x100 自由尺寸，图片上传自动识别比例</p>
+                    </header>
+
+                    <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-8">
+                        {/* 左侧控制台 */}
+                        <div className="lg:col-span-5 space-y-6">
+                            
+                            {/* 第一步：上传与预处理 */}
+                            <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                                <div className="step-badge">Step 1</div>
+                                <h2 className="text-xl font-bold text-slate-800 mb-4">图像上传与扁平化</h2>
+                                
+                                <label className="flex flex-col items-center justify-center w-full h-36 border-2 border-dashed border-slate-300 rounded-2xl cursor-pointer hover:bg-slate-50 hover:border-blue-400 transition mb-4">
+                                    <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                                        <UploadIcon className="w-8 h-8 text-slate-400 mb-3" />
+                                        <p className="text-sm text-slate-600 font-semibold">点击上传图片 (将自动识别宽长比例)</p>
+                                    </div>
+                                    <input type="file" className="hidden" accept="image/*" onChange={handleImageUpload} />
+                                </label>
+
+                                {originalImage && (
+                                    <button 
+                                        onClick={callGeminiAI} 
+                                        disabled={isProcessingAI}
+                                        className={`w-full py-3.5 rounded-2xl font-bold flex items-center justify-center gap-2 transition ${isProcessingAI ? 'bg-indigo-300 cursor-not-allowed text-white' : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-200'}`}
+                                    >
+                                        {isProcessingAI ? <span className="loader"></span> : <SparklesIcon />}
+                                        {isProcessingAI ? '正在生成纯色 Q版插画...' : 'AI 生成纯色 Chibi 插画'}
+                                    </button>
+                                )}
+                                {errorMsg && <p className="text-sm text-red-500 mt-2 bg-red-50 p-3 rounded-xl">{errorMsg}</p>}
+                            </div>
+
+                            {/* 第二步：像素化与图纸生成 */}
+                            {(originalImage || processedImage) && (
+                                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                                    <div className="step-badge">Step 2</div>
+                                    <h2 className="text-xl font-bold text-slate-800 mb-4">图纸规格设定</h2>
+                                    
+                                    <div className="space-y-6 mb-6">
+                                        <div className="grid grid-cols-2 gap-4">
+                                            {/* 宽度控制 */}
+                                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                                <div className="flex justify-between mb-2">
+                                                    <span className="text-sm font-bold text-slate-700">宽度 (W)</span>
+                                                    <span className="text-sm font-bold text-blue-600">{gridWidth}</span>
+                                                </div>
+                                                <input 
+                                                    type="range" min="10" max="100" step="1" value={gridWidth} 
+                                                    onChange={(e) => setGridWidth(parseInt(e.target.value))}
+                                                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                                                />
+                                            </div>
+                                            {/* 高度控制 */}
+                                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                                <div className="flex justify-between mb-2">
+                                                    <span className="text-sm font-bold text-slate-700">高度 (H)</span>
+                                                    <span className="text-sm font-bold text-blue-600">{gridHeight}</span>
+                                                </div>
+                                                <input 
+                                                    type="range" min="10" max="100" step="1" value={gridHeight} 
+                                                    onChange={(e) => setGridHeight(parseInt(e.target.value))}
+                                                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                                            <div className="flex justify-between mb-2">
+                                                <span className="text-sm font-semibold text-slate-700">限制色彩数 (复杂大图建议 10-15 色)</span>
+                                                <span className="text-sm font-bold text-blue-600 bg-blue-100 px-2 rounded">{maxColors} 色</span>
+                                            </div>
+                                            <input 
+                                                type="range" min="4" max="25" value={maxColors} 
+                                                onChange={(e) => setMaxColors(parseInt(e.target.value))}
+                                                className="w-full h-2.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <button 
+                                        onClick={generatePattern} 
+                                        disabled={isGenerating}
+                                        className="w-full py-4 rounded-2xl text-lg font-bold flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-200 transition transform hover:-translate-y-0.5"
+                                    >
+                                        <GridIcon />
+                                        生成 {gridWidth}x{gridHeight} 图纸
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* 右侧展示台 */}
+                        <div className="lg:col-span-7 flex flex-col gap-6">
+                            
+                            {/* 最终图纸展示区 */}
+                            {pixelData ? (
+                                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col items-center">
+                                    <h3 className="text-sm font-bold text-slate-400 mb-6 w-full text-left uppercase tracking-wider">Pattern Preview ({gridWidth}x{gridHeight})</h3>
+                                    
+                                    {/* 动态比例像素网格 */}
+                                    <div 
+                                        className="pixel-grid rounded-xl"
+                                        style={{ 
+                                            aspectRatio: `${gridWidth} / ${gridHeight}`, // 自由比例控制
+                                            gridTemplateColumns: `repeat(${gridWidth}, 1fr)` 
+                                        }}
+                                    >
+                                        {pixelData.map((cell, index) => {
+                                            const isBorderDark = cell && (cell.r * 0.299 + cell.g * 0.587 + cell.b * 0.114) > 186;
+                                            return (
+                                                <div 
+                                                    key={index} 
+                                                    className="pixel-cell" 
+                                                    style={{ 
+                                                        backgroundColor: cell ? cell.hex : 'transparent',
+                                                        fontSize: showText ? '0.45rem' : '0px', // 大于40格自动隐藏文字
+                                                        color: showText ? (isBorderDark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.9)') : 'transparent',
+                                                        border: cell ? `1px solid rgba(0,0,0,0.05)` : '1px solid rgba(0,0,0,0.02)',
+                                                    }}
+                                                    title={cell ? `${cell.code} - ${cell.name}` : '空'}
+                                                >
+                                                    {cell && showText ? cell.code.replace('M', '') : ''}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    {/* 颜色清单汇总 */}
+                                    <div className="mt-8 w-full bg-slate-50 rounded-2xl p-5 border border-slate-200">
+                                        <div className="flex justify-between items-center mb-4">
+                                            <h3 className="font-bold text-slate-800">所需 Mard 色号清单</h3>
+                                            <span className="bg-slate-200 text-slate-700 text-xs px-2 py-1 rounded-md font-bold">总计: {Object.values(paletteCounts).reduce((a,b)=>a+b, 0)} 颗</span>
+                                        </div>
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-48 overflow-y-auto pr-2">
+                                            {Object.entries(paletteCounts).sort((a,b) => b[1] - a[1]).map(([code, count]) => {
+                                                const color = MARD_PALETTE.find(p => p.code === code);
+                                                return (
+                                                    <div key={code} className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-slate-100 shadow-sm text-sm">
+                                                        <div className="flex items-center gap-2">
+                                                            <div className="w-5 h-5 rounded-md border border-slate-200 shadow-inner" style={{ backgroundColor: color.hex }}></div>
+                                                            <div className="flex flex-col">
+                                                                <span className="font-bold text-slate-700 leading-none">{code}</span>
+                                                                <span className="text-slate-400 text-[10px] hidden sm:block">{color.name}</span>
+                                                            </div>
+                                                        </div>
+                                                        <div className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 font-bold text-xs">x{count}</div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    <button 
+                                        onClick={exportPattern}
+                                        className="mt-6 w-full py-4 rounded-2xl font-bold flex items-center justify-center gap-2 bg-slate-800 hover:bg-black text-white shadow-lg transition"
+                                    >
+                                        <DownloadIcon />
+                                        导出 {gridWidth}x{gridHeight} 高清指导图纸
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                                    <h3 className="text-sm font-bold text-slate-400 mb-4 uppercase tracking-wider">Image Pipeline</h3>
+                                    <div className="flex flex-wrap gap-4 items-center justify-center min-h-[300px]">
+                                        {!originalImage && <span className="text-slate-300">等待上传图像...</span>}
+                                        
+                                        {originalImage && (
+                                            <div className="flex flex-col items-center">
+                                                <img src={originalImage} className="w-40 h-40 object-cover rounded-2xl shadow-sm border border-slate-100" />
+                                                <span className="text-xs font-semibold text-slate-500 mt-2">1. 原图 (已自动适配尺寸)</span>
+                                            </div>
+                                        )}
+                                        
+                                        {processedImage && (
+                                            <>
+                                                <div className="text-slate-300 font-black text-xl">→</div>
+                                                <div className="flex flex-col items-center">
+                                                    <img src={processedImage} className="w-40 h-40 object-contain bg-slate-50 rounded-2xl shadow-sm border border-slate-100" />
+                                                    <span className="text-xs font-bold text-indigo-500 mt-2">2. Chibi 纯色化</span>
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
